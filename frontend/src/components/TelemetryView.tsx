@@ -378,8 +378,6 @@ export default function TelemetryView({
   const [sessionName] = useState<string>(initialSession);
   const [driver1, setDriver1] = useState<string | undefined>(undefined);
   const [driver2, setDriver2] = useState<string | undefined>(undefined);
-  const [lap1, setLap1] = useState<number | undefined>(undefined);
-  const [lap2, setLap2] = useState<number | undefined>(undefined);
 
   const [data, setData] = useState<TelemetryComparisonResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -392,6 +390,33 @@ export default function TelemetryView({
     ensureSessionLoaded(year, roundNumber, sessionName);
   }, [year, roundNumber, sessionName, ensureSessionLoaded]);
 
+  // Derive the current lap for Driver 1 and Driver 2 from the live replay
+  const { currentLap1, currentLap2 } = useMemo(() => {
+    if (!replay || !replay.currentLaps || replay.frameCount === 0) {
+      return { currentLap1: undefined, currentLap2: undefined };
+    }
+    const idx0 = Math.min(
+      Math.max(0, Math.floor(currentTime / replay.stepSeconds)),
+      replay.frameCount - 1
+    );
+    const frameLaps = replay.currentLaps[idx0];
+    if (!frameLaps) return { currentLap1: undefined, currentLap2: undefined };
+
+    const target1 = driver1 ?? data?.driver1.abbreviation;
+    const target2 = driver2 ?? data?.driver2.abbreviation;
+    const d1Idx = target1
+      ? replay.drivers.findIndex((d) => d.abbreviation === target1)
+      : -1;
+    const d2Idx = target2
+      ? replay.drivers.findIndex((d) => d.abbreviation === target2)
+      : -1;
+
+    return {
+      currentLap1: d1Idx >= 0 ? frameLaps[d1Idx] : undefined,
+      currentLap2: d2Idx >= 0 ? frameLaps[d2Idx] : undefined,
+    };
+  }, [replay, currentTime, driver1, driver2, data?.driver1.abbreviation, data?.driver2.abbreviation]);
+
   useEffect(() => {
     let active = true;
     async function load() {
@@ -402,8 +427,8 @@ export default function TelemetryView({
           session: sessionName,
           driver1,
           driver2,
-          lap1,
-          lap2,
+          lap1: currentLap1,
+          lap2: currentLap2,
         });
         if (!active) return;
         setData(res);
@@ -424,7 +449,7 @@ export default function TelemetryView({
     return () => {
       active = false;
     };
-  }, [year, roundNumber, sessionName, driver1, driver2, lap1, lap2]);
+  }, [year, roundNumber, sessionName, driver1, driver2, currentLap1, currentLap2]);
 
   const points = data?.points ?? [];
   const minDist = points.length > 0 ? points[0].distance : 0;
@@ -479,9 +504,6 @@ export default function TelemetryView({
       maxDelta: Number((hi + pad).toFixed(2)),
     };
   }, [points]);
-
-  const d1Info = data?.drivers.find((d) => d.abbreviation === driver1);
-  const d2Info = data?.drivers.find((d) => d.abbreviation === driver2);
 
   const color1 = data?.driver1.teamColor ?? "#E10600";
   const color2 =
@@ -558,27 +580,12 @@ export default function TelemetryView({
                   </div>
                   <select
                     value={driver1 ?? data.driver1.abbreviation}
-                    onChange={(e) => {
-                      setDriver1(e.target.value);
-                      setLap1(undefined);
-                    }}
+                    onChange={(e) => setDriver1(e.target.value)}
                     className="rounded-lg border border-pit-border bg-pit-elevated px-3 py-1.5 text-xs font-semibold text-white outline-none focus:border-pit-red"
                   >
                     {data.drivers.map((d) => (
                       <option key={d.driverNumber} value={d.abbreviation}>
                         {d.abbreviation} — {d.fullName}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={lap1 ?? data.driver1.lapNumber}
-                    onChange={(e) => setLap1(Number(e.target.value))}
-                    className="rounded-lg border border-pit-border bg-pit-elevated px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-pit-red"
-                  >
-                    {(d1Info?.availableLaps ?? []).map((l) => (
-                      <option key={l.lapNumber} value={l.lapNumber}>
-                        Lap {l.lapNumber}
-                        {l.lapTime ? ` (${l.lapTime})` : ""}
                       </option>
                     ))}
                   </select>
@@ -596,27 +603,12 @@ export default function TelemetryView({
                   </div>
                   <select
                     value={driver2 ?? data.driver2.abbreviation}
-                    onChange={(e) => {
-                      setDriver2(e.target.value);
-                      setLap2(undefined);
-                    }}
+                    onChange={(e) => setDriver2(e.target.value)}
                     className="rounded-lg border border-pit-border bg-pit-elevated px-3 py-1.5 text-xs font-semibold text-white outline-none focus:border-pit-red"
                   >
                     {data.drivers.map((d) => (
                       <option key={d.driverNumber} value={d.abbreviation}>
                         {d.abbreviation} — {d.fullName}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={lap2 ?? data.driver2.lapNumber}
-                    onChange={(e) => setLap2(Number(e.target.value))}
-                    className="rounded-lg border border-pit-border bg-pit-elevated px-3 py-1.5 font-mono text-xs text-white outline-none focus:border-pit-red"
-                  >
-                    {(d2Info?.availableLaps ?? []).map((l) => (
-                      <option key={l.lapNumber} value={l.lapNumber}>
-                        Lap {l.lapNumber}
-                        {l.lapTime ? ` (${l.lapTime})` : ""}
                       </option>
                     ))}
                   </select>

@@ -87,6 +87,7 @@ export interface ReplayResponse {
   order?: number[][];
   intervals?: Array<Array<number | null>>;
   fractions?: Array<Array<number | null>>;
+  currentLaps?: number[][];
 }
 
 export interface LapOption {

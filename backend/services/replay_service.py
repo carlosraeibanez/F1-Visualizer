@@ -48,6 +48,7 @@ class ReplayResponse(BaseModel):
     order: list[list[int]]
     intervals: list[list[float | None]]
     fractions: list[list[float | None]]
+    currentLaps: list[list[int]]
 
 
 def _resolve_team_color(raw_color: object, team_name: str) -> str:
@@ -310,17 +311,21 @@ def get_replay_data(
     order: list[list[int]] = []
     intervals: list[list[float | None]] = []
     fractions: list[list[float | None]] = []
+    current_laps: list[list[int]] = []
 
     for f_idx in range(frame_count):
         t_val = float(grid[f_idx])
         frame_row: list[list[float] | None] = []
         frame_fracs: list[float | None] = []
+        frame_laps: list[int] = []
         standings_keys: list[tuple[int, float, int, int]] = []
 
         for d_idx, (x_arr, y_arr, d_start, d_end) in enumerate(driver_tracks):
             if len(x_arr) == 0 or t_val < d_start or t_val > d_end + 5.0:
                 frame_row.append(None)
                 frame_fracs.append(None)
+                p_val = driver_progress[d_idx][f_idx]
+                frame_laps.append(max(1, int(p_val) + 1) if not np.isnan(p_val) else 1)
                 standings_keys.append((1, 0.0, driver_grid_pos[d_idx], d_idx))
             else:
                 frame_row.append(
@@ -329,10 +334,12 @@ def get_replay_data(
                 p_val = driver_progress[d_idx][f_idx]
                 prog_val = float(p_val) if not np.isnan(p_val) else 0.0
                 frame_fracs.append(round(prog_val % 1.0, 4))
+                frame_laps.append(max(1, int(prog_val) + 1))
                 standings_keys.append((0, -prog_val, driver_grid_pos[d_idx], d_idx))
 
         positions.append(frame_row)
         fractions.append(frame_fracs)
+        current_laps.append(frame_laps)
         standings_keys.sort()
         frame_order = [item[3] for item in standings_keys]
         frame_intervals: list[float | None] = []
@@ -380,4 +387,5 @@ def get_replay_data(
         order=order,
         intervals=intervals,
         fractions=fractions,
+        currentLaps=current_laps,
     )
