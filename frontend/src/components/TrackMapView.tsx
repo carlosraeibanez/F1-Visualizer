@@ -119,6 +119,16 @@ export default function TrackMapView({
 
   const lastRafRef = useRef<number | null>(null);
   const prevRankRef = useRef<Record<string, number>>({});
+  const flashTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    const timers = flashTimersRef.current;
+    return () => {
+      for (const id of Object.values(timers)) {
+        window.clearTimeout(id);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -321,17 +331,21 @@ export default function TrackMapView({
     if (Object.keys(changed).length === 0) return;
 
     setPositionFlash((cur) => ({ ...cur, ...changed }));
-    const timer = window.setTimeout(() => {
-      setPositionFlash((cur) => {
-        const copy = { ...cur };
-        for (const key of Object.keys(changed)) {
+    for (const key of Object.keys(changed)) {
+      const existing = flashTimersRef.current[key];
+      if (existing !== undefined) {
+        window.clearTimeout(existing);
+      }
+      flashTimersRef.current[key] = window.setTimeout(() => {
+        delete flashTimersRef.current[key];
+        setPositionFlash((cur) => {
+          if (!(key in cur)) return cur;
+          const copy = { ...cur };
           delete copy[key];
-        }
-        return copy;
-      });
-    }, 650);
-
-    return () => window.clearTimeout(timer);
+          return copy;
+        });
+      }, 10000);
+    }
   }, [standingsByDriver]);
 
   const sessionOptions = ["Race", "Qualifying", "Sprint", "Practice 1"];
