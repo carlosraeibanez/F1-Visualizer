@@ -45,6 +45,8 @@ class ReplayResponse(BaseModel):
     frameCount: int
     drivers: list[ReplayDriver]
     positions: list[list[list[float] | None]]
+    order: list[list[int]]
+    intervals: list[list[float | None]]
 
 
 def _resolve_team_color(raw_color: object, team_name: str) -> str:
@@ -169,11 +171,41 @@ def get_replay_data(
         y_interp = np.interp(grid, t_vals, norm_xy[:, 1])
         driver_tracks.append((x_interp, y_interp, float(t_vals[0]), float(t_vals[-1])))
 
+    # Precompute each driver's sorted (lap_number, crossing_time_sec) for live order & intervals
+    driver_lap_crossings: list[list[tuple[int, float]]] = []
+    driver_grid_pos: list[int] = []
+    for drv_idx, drv_obj in enumerate(drivers):
+        drv_str = drv_obj.driverNumber
+        grid_p = drv_idx + 1
+        try:
+            drv_info = session.get_driver(drv_str)
+            gp_val = drv_info.get("GridPosition")
+            if gp_val is not None and not pd.isna(gp_val) and int(gp_val) > 0:
+                grid_p = int(gp_val)
+        except Exception:
+            pass
+        driver_grid_pos.append(grid_p)
+
+        crossings: list[tuple[int, float]] = []
+        if laps is not None and not laps.empty:
+            drv_laps = laps[laps["DriverNumber"].astype(str) == drv_str]
+            for _, lrow in drv_laps.iterrows():
+                lnum = lrow.get("LapNumber")
+                ltime = lrow.get("Time")
+                if lnum is not None and ltime is not None and not pd.isna(lnum) and not pd.isna(ltime):
+                    crossings.append((int(lnum), float(ltime.total_seconds())))
+        crossings.sort(key=lambda item: item[0])
+        driver_lap_crossings.append(crossings)
+
     positions: list[list[list[float] | None]] = []
+    order: list[list[int]] = []
+    intervals: list[list[float | None]] = []
+    crossing_ptrs = [0] * len(drivers)
+
     for f_idx in range(frame_count):
         t_val = float(grid[f_idx])
         frame_row: list[list[float] | None] = []
-        for x_arr, y_arr, d_start, d_end in driver_tracks:
+        for d_idx, (x_arr, y_arr, d_start, d_end) in enumerate(driver_tracks):
             if len(x_arr) == 0 or t_val < d_start or t_val > d_end + 5.0:
                 frame_row.append(None)
             else:
@@ -181,6 +213,47 @@ def get_replay_data(
                     [round(float(x_arr[f_idx]), 1), round(float(y_arr[f_idx]), 1)]
                 )
         positions.append(frame_row)
+
+        # Advance lap crossing pointers for each driver up to t_val
+        standings_keys: list[tuple[int, int, float, int, int]] = []
+        driver_lap_state: list[tuple[int, float]] = []
+        for d_idx, crossings in enumerate(driver_lap_crossings):
+            ptr = crossing_ptrs[d_idx]
+            while ptr < len(crossings) and crossings[ptr][1] <= t_val:
+                ptr += 1
+            crossing_ptrs[d_idx] = ptr
+            if ptr > 0:
+                comp_lap, cross_t = crossings[ptr - 1]
+            else:
+                comp_lap, cross_t = 0, 0.0
+            driver_lap_state.append((comp_lap, cross_t))
+            is_active = 0 if frame_row[d_idx] is not None else 1
+            # Sort: active cars first, then highest completed lap, earliest crossing time, grid pos
+            standings_keys.append(
+                (is_active, -comp_lap, cross_t, driver_grid_pos[d_idx], d_idx)
+            )
+
+        standings_keys.sort()
+        frame_order = [item[4] for item in standings_keys]
+        frame_intervals: list[float | None] = []
+
+        for pos_idx, d_idx in enumerate(frame_order):
+            if pos_idx == 0 or frame_row[d_idx] is None:
+                frame_intervals.append(None)
+                continue
+            ahead_idx = frame_order[pos_idx - 1]
+            cur_lap, cur_t = driver_lap_state[d_idx]
+            ahead_lap, ahead_t = driver_lap_state[ahead_idx]
+            if cur_lap == 0 or ahead_lap == 0:
+                frame_intervals.append(None)
+            elif cur_lap == ahead_lap:
+                frame_intervals.append(round(max(0.0, cur_t - ahead_t), 3))
+            else:
+                # Negative integer encodes laps behind the car ahead
+                frame_intervals.append(float(-(ahead_lap - cur_lap)))
+
+        order.append(frame_order)
+        intervals.append(frame_intervals)
 
     return ReplayResponse(
         year=year,
@@ -191,4 +264,6 @@ def get_replay_data(
         frameCount=frame_count,
         drivers=drivers,
         positions=positions,
+        order=order,
+        intervals=intervals,
     )

@@ -84,4 +84,6 @@ export interface ReplayResponse {
   frameCount: number;
   drivers: ReplayDriver[];
   positions: Array<Array<[number, number] | null>>;
+  order?: number[][];
+  intervals?: Array<Array<number | null>>;
 }

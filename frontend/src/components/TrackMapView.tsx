@@ -242,6 +242,45 @@ export default function TrackMapView({
     });
   }, [replay, currentTime]);
 
+  const standingsRows = useMemo(() => {
+    if (!replay || replay.frameCount === 0) return [];
+    const idx0 = Math.min(
+      Math.max(0, Math.floor(currentTime / replay.stepSeconds)),
+      replay.frameCount - 1
+    );
+    const frameOrder =
+      replay.order?.[idx0] ?? replay.drivers.map((_, i) => i);
+    const frameIntervals = replay.intervals?.[idx0] ?? [];
+    const framePositions = replay.positions[idx0] ?? [];
+
+    return frameOrder.map((dIdx, posIdx) => {
+      const driver = replay.drivers[dIdx];
+      const isOut = framePositions[dIdx] === null;
+      const interval = frameIntervals[posIdx] ?? null;
+
+      let gapText = "—";
+      if (isOut) {
+        gapText = "OUT";
+      } else if (posIdx === 0) {
+        gapText = "LEADER";
+      } else if (interval !== null) {
+        if (interval < 0) {
+          const lapsBehind = Math.abs(Math.round(interval));
+          gapText = `+${lapsBehind} LAP${lapsBehind > 1 ? "S" : ""}`;
+        } else {
+          gapText = `+${interval.toFixed(3)}`;
+        }
+      }
+
+      return {
+        position: posIdx + 1,
+        driver,
+        isOut,
+        gapText,
+      };
+    });
+  }, [replay, currentTime]);
+
   const sessionOptions = ["Race", "Qualifying", "Sprint", "Practice 1"];
 
   const handleTogglePlay = () => {
@@ -757,29 +796,52 @@ export default function TrackMapView({
                 )}
               </div>
 
-              {/* Drivers List */}
+              {/* Gap to Driver Ahead (Single Column) */}
               {replay && (
                 <div className="mt-5 border-t border-pit-border pt-4">
                   <div className="mb-2.5 flex items-center justify-between">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-pit-muted">
-                      Drivers ({replay.drivers.length})
+                      Interval ({replay.drivers.length})
                     </h3>
+                    <span className="text-[11px] text-pit-muted">
+                      Gap to Ahead
+                    </span>
                   </div>
-                  <div className="grid max-h-[340px] grid-cols-2 gap-1.5 overflow-y-auto pr-1">
-                    {replay.drivers.map((drv) => (
+                  <div className="flex max-h-[360px] flex-col gap-1 overflow-y-auto pr-1">
+                    {standingsRows.map(({ position, driver, isOut, gapText }) => (
                       <div
-                        key={drv.driverNumber}
-                        className="flex items-center gap-2 rounded-md border border-pit-border bg-pit-elevated/40 px-2.5 py-1.5 text-xs"
+                        key={driver.driverNumber}
+                        className={`flex w-full items-center justify-between rounded-md border border-pit-border px-3 py-1.5 text-xs ${
+                          isOut
+                            ? "bg-pit-bg/40 opacity-50"
+                            : "bg-pit-elevated/40"
+                        }`}
                       >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="w-5 text-right font-mono text-[11px] font-semibold text-pit-muted">
+                            {position}
+                          </span>
+                          <span
+                            className="h-3 w-3 shrink-0 rounded-full border border-black/40"
+                            style={{ backgroundColor: driver.teamColor }}
+                          />
+                          <span className="font-mono font-bold text-white">
+                            {driver.abbreviation}
+                          </span>
+                          <span className="truncate text-[11px] text-pit-muted">
+                            #{driver.driverNumber}
+                          </span>
+                        </div>
                         <span
-                          className="h-3 w-3 shrink-0 rounded-full border border-black/40"
-                          style={{ backgroundColor: drv.teamColor }}
-                        />
-                        <span className="font-mono font-bold text-white">
-                          {drv.abbreviation}
-                        </span>
-                        <span className="truncate text-[11px] text-pit-muted">
-                          #{drv.driverNumber}
+                          className={`font-mono text-xs font-semibold tabular-nums ${
+                            isOut
+                              ? "text-pit-muted"
+                              : position === 1
+                              ? "text-emerald-400"
+                              : "text-slate-200"
+                          }`}
+                        >
+                          {gapText}
                         </span>
                       </div>
                     ))}
