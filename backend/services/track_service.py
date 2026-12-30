@@ -319,7 +319,7 @@ def build_track_context(
     span_y = max(float(max_y - min_y), 1.0)
 
     view_width = 1000.0
-    padding = 64.0
+    padding = 95.0
     inner_w = view_width - 2 * padding
     scale = inner_w / span_x
     view_height = span_y * scale + 2 * padding
@@ -399,15 +399,17 @@ def get_track_layout(
         preferred_dirs: list[np.ndarray] | None = None,
     ) -> tuple[float, float]:
         dirs: list[np.ndarray] = list(preferred_dirs or [])
-        for deg in range(0, 360, 30):
+        for deg in range(0, 360, 20):
             rad = np.deg2rad(deg)
             dirs.append(np.array([np.cos(rad), np.sin(rad)], dtype=float))
 
+        min_clearance = 22.0
+        best_clear: tuple[float, float, float] | None = None  # (dist_from_anchor, cx, cy)
+        best_fallback_score = -1e9
         best_x = float(np.clip(anchor[0], half_w + 10.0, view_width - half_w - 10.0))
         best_y = float(np.clip(anchor[1], half_h + 10.0, view_height - half_h - 10.0))
-        best_score = -1e9
 
-        for radius in (42.0, 56.0, 72.0, 90.0):
+        for radius in (55.0, 75.0, 98.0, 125.0, 155.0):
             for d in dirs:
                 d_norm = float(np.linalg.norm(d))
                 if d_norm == 0:
@@ -420,19 +422,25 @@ def get_track_layout(
                 dy = np.maximum(np.abs(obstacle_pts[:, 1] - cy) - half_h, 0.0)
                 min_track_dist = float(np.min(np.sqrt(dx * dx + dy * dy)))
 
-                # Penalize overlap with already-placed label boxes
-                overlap_penalty = 0.0
+                overlaps_label = False
                 for bx, by, bhw, bhh in placed_boxes:
-                    if abs(cx - bx) < (half_w + bhw + 8.0) and abs(cy - by) < (half_h + bhh + 8.0):
-                        overlap_penalty += 200.0
+                    if abs(cx - bx) < (half_w + bhw + 10.0) and abs(cy - by) < (half_h + bhh + 10.0):
+                        overlaps_label = True
+                        break
 
                 dist_from_anchor = float(np.hypot(cx - anchor[0], cy - anchor[1]))
-                # Cap track clearance reward at 24px so closer clear spots win over far ones
-                effective_clearance = min(min_track_dist, 24.0)
-                score = effective_clearance - 0.12 * dist_from_anchor - overlap_penalty
-                if score > best_score:
-                    best_score = score
-                    best_x, best_y = cx, cy
+
+                if min_track_dist >= min_clearance and not overlaps_label:
+                    if best_clear is None or dist_from_anchor < best_clear[0]:
+                        best_clear = (dist_from_anchor, cx, cy)
+                else:
+                    fallback_score = min_track_dist - (300.0 if overlaps_label else 0.0) - 0.05 * dist_from_anchor
+                    if fallback_score > best_fallback_score:
+                        best_fallback_score = fallback_score
+                        best_x, best_y = cx, cy
+
+        if best_clear is not None:
+            best_x, best_y = best_clear[1], best_clear[2]
 
         placed_boxes.append((best_x, best_y, half_w, half_h))
         return round(best_x, 2), round(best_y, 2)
