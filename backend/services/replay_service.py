@@ -89,6 +89,7 @@ def _compute_driver_progress(
     crossings: list[tuple[int, float]],
     d_start: float,
     d_end: float,
+    lap1_start: float,
 ) -> np.ndarray:
     """Compute monotonic continuous race progress (completed_laps + track_fraction) at each grid timestamp."""
     n_frames = len(grid)
@@ -129,6 +130,10 @@ def _compute_driver_progress(
                 lap_base[k] = max(0.0, cross_laps[c_idx - 1] - 1.0)
 
     raw_prog = lap_base + frac
+    # Cars sitting on the starting grid behind the Start/Finish line have frac ~ 0.95-0.99;
+    # clamp those to 0.0 until they cross Start/Finish so the initial order matches GridPosition.
+    on_grid_mask = (lap_base == 0.0) & (frac > 0.75) & (active_t <= lap1_start + 15.0)
+    raw_prog = np.where(on_grid_mask, 0.0, raw_prog)
     # Enforce non-decreasing progress along active frames (handles pit/GPS jitter)
     raw_prog = np.maximum.accumulate(raw_prog)
     progress[active_mask] = raw_prog
@@ -247,12 +252,14 @@ def get_replay_data(
 
     for drv_idx, drv_obj in enumerate(drivers):
         drv_str = drv_obj.driverNumber
-        grid_p = drv_idx + 1
+        grid_p = len(drivers) + drv_idx + 1
         try:
             drv_info = session.get_driver(drv_str)
             gp_val = drv_info.get("GridPosition")
-            if gp_val is not None and not pd.isna(gp_val) and int(gp_val) > 0:
-                grid_p = int(gp_val)
+            if gp_val is not None and not pd.isna(gp_val):
+                gp_int = int(gp_val)
+                if gp_int > 0:
+                    grid_p = gp_int
         except Exception:
             pass
         driver_grid_pos.append(grid_p)
@@ -274,7 +281,7 @@ def get_replay_data(
 
         x_arr, y_arr, d_start, d_end = driver_tracks[drv_idx]
         prog = _compute_driver_progress(
-            x_arr, y_arr, grid, norm_track, track_s, crossings, d_start, d_end
+            x_arr, y_arr, grid, norm_track, track_s, crossings, d_start, d_end, t_start
         )
         driver_progress.append(prog)
 
