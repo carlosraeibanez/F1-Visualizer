@@ -28,6 +28,8 @@ export interface TrackPoint {
 export interface PitPoint {
   x: number;
   y: number;
+  labelX?: number | null;
+  labelY?: number | null;
 }
 
 export interface StartFinishMarker {
@@ -35,6 +37,8 @@ export interface StartFinishMarker {
   y: number;
   nx: number;
   ny: number;
+  labelX?: number | null;
+  labelY?: number | null;
 }
 
 export interface SectorLabel {
@@ -61,4 +65,25 @@ export interface TrackLayoutResponse {
   pitEntrance: PitPoint | null;
   pitExit: PitPoint | null;
   sectorLabels: SectorLabel[];
+}
+
+export interface ReplayDriver {
+  driverNumber: string;
+  abbreviation: string;
+  fullName: string;
+  teamName: string;
+  teamColor: string;
+}
+
+export interface ReplayResponse {
+  year: number;
+  roundNumber: number;
+  sessionName: string;
+  stepSeconds: number;
+  durationSeconds: number;
+  frameCount: number;
+  drivers: ReplayDriver[];
+  positions: Array<Array<[number, number] | null>>;
+  order?: number[][];
+  intervals?: Array<Array<number | null>>;
 }
