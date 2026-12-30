@@ -102,7 +102,7 @@ export default function TrackMapView({
   roundNumber,
   initialSession,
 }: TrackMapViewProps) {
-  const [sessionName, setSessionName] = useState<string>(initialSession);
+  const [sessionName] = useState<string>(initialSession);
   const [track, setTrack] = useState<TrackLayoutResponse | null>(null);
   const [replay, setReplay] = useState<ReplayResponse | null>(null);
   const [loadingTrack, setLoadingTrack] = useState<boolean>(true);
@@ -348,8 +348,6 @@ export default function TrackMapView({
     }
   }, [standingsByDriver]);
 
-  const sessionOptions = ["Race", "Qualifying", "Sprint", "Practice 1"];
-
   const handleTogglePlay = () => {
     if (!replay) return;
     if (!isPlaying && currentTime >= replay.durationSeconds) {
@@ -395,20 +393,15 @@ export default function TrackMapView({
           </div>
 
           <div className="flex items-center gap-1.5">
-            {sessionOptions.map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                onClick={() => setSessionName(opt)}
-                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
-                  sessionName === opt
-                    ? "bg-pit-red text-white"
-                    : "bg-pit-elevated text-slate-300 hover:bg-pit-border hover:text-white"
-                }`}
-              >
-                {opt}
-              </button>
-            ))}
+            <span className="rounded-md bg-pit-red px-3 py-1.5 text-xs font-semibold text-white">
+              Live Replay
+            </span>
+            <Link
+              href={`/telemetry?year=${year}&round=${roundNumber}&session=${encodeURIComponent(sessionName)}`}
+              className="rounded-md bg-pit-elevated px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:bg-pit-border hover:text-white"
+            >
+              Telemetry
+            </Link>
           </div>
         </div>
       </header>

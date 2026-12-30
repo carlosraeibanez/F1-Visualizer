@@ -1,6 +1,7 @@
 import type {
   ReplayResponse,
   ScheduleResponse,
+  TelemetryComparisonResponse,
   TrackLayoutResponse,
 } from "./types";
 
@@ -76,4 +77,37 @@ export async function fetchReplayData(
     );
   }
   return (await res.json()) as ReplayResponse;
+}
+
+export async function fetchTelemetryComparison(
+  year: number,
+  roundNumber: number,
+  options: {
+    session?: string;
+    driver1?: string;
+    driver2?: string;
+    lap1?: number;
+    lap2?: number;
+  } = {}
+): Promise<TelemetryComparisonResponse> {
+  const params = new URLSearchParams({
+    session: options.session ?? "Race",
+  });
+  if (options.driver1) params.set("driver1", options.driver1);
+  if (options.driver2) params.set("driver2", options.driver2);
+  if (options.lap1 !== undefined) params.set("lap1", String(options.lap1));
+  if (options.lap2 !== undefined) params.set("lap2", String(options.lap2));
+
+  const res = await fetch(
+    `${API_BASE}/api/telemetry/${year}/${roundNumber}?${params.toString()}`,
+    { cache: "no-store" }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(
+      err.detail ||
+        `Failed to load telemetry for ${year} Round ${roundNumber} (${res.status})`
+    );
+  }
+  return (await res.json()) as TelemetryComparisonResponse;
 }

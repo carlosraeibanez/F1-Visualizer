@@ -10,6 +10,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from services.replay_service import ReplayResponse, get_replay_data
+from services.telemetry_service import (
+    TelemetryComparisonResponse,
+    get_telemetry_comparison,
+)
 from services.track_service import TrackLayoutResponse, get_track_layout
 
 _BACKEND_DIR = Path(__file__).resolve().parent
@@ -187,4 +191,42 @@ def get_replay(
         raise HTTPException(
             status_code=502,
             detail=f"Failed to load replay data for {year} Round {round_number}: {exc}",
+        ) from exc
+
+
+@app.get("/api/telemetry/{year}/{round_number}", response_model=TelemetryComparisonResponse)
+def get_telemetry(
+    year: int,
+    round_number: int,
+    session: str = Query(default="Race", description="Session name, e.g. Race, Qualifying, Sprint"),
+    driver1: str | None = Query(default=None, description="Driver 1 abbreviation, e.g. VER"),
+    driver2: str | None = Query(default=None, description="Driver 2 abbreviation, e.g. LEC"),
+    lap1: int | None = Query(default=None, description="Lap number for Driver 1 (defaults to fastest)"),
+    lap2: int | None = Query(default=None, description="Lap number for Driver 2 (defaults to fastest)"),
+) -> TelemetryComparisonResponse:
+    current_year = datetime.now().year
+    if year < MIN_TELEMETRY_YEAR or year > current_year + 1:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Year must be between {MIN_TELEMETRY_YEAR} and {current_year + 1}.",
+        )
+    if round_number < 1:
+        raise HTTPException(status_code=400, detail="Round number must be >= 1.")
+
+    try:
+        return get_telemetry_comparison(
+            year=year,
+            round_number=round_number,
+            session_name=session,
+            driver1_abbr=driver1,
+            driver2_abbr=driver2,
+            lap1_num=lap1,
+            lap2_num=lap2,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to load telemetry for {year} Round {round_number}: {exc}",
         ) from exc

@@ -87,3 +87,63 @@ export interface ReplayResponse {
   order?: number[][];
   intervals?: Array<Array<number | null>>;
 }
+
+export interface LapOption {
+  lapNumber: number;
+  lapTime: string | null;
+  compound: string | null;
+}
+
+export interface TelemetryDriverInfo {
+  driverNumber: string;
+  abbreviation: string;
+  fullName: string;
+  teamName: string;
+  teamColor: string;
+  fastestLapNumber: number | null;
+  fastestLapTime: string | null;
+  availableLaps: LapOption[];
+}
+
+export interface SelectedLapSummary {
+  driverNumber: string;
+  abbreviation: string;
+  teamColor: string;
+  lapNumber: number;
+  lapTime: string | null;
+  sector1Time: string | null;
+  sector2Time: string | null;
+  sector3Time: string | null;
+  compound: string | null;
+  tyreLife: number | null;
+}
+
+export interface TelemetryPoint {
+  distance: number;
+  speed1: number;
+  speed2: number;
+  throttle1: number;
+  throttle2: number;
+  brake1: number;
+  brake2: number;
+  gear1: number;
+  gear2: number;
+  rpm1: number;
+  rpm2: number;
+  drs1: number;
+  drs2: number;
+  delta: number;
+}
+
+export interface TelemetryComparisonResponse {
+  year: number;
+  roundNumber: number;
+  sessionName: string;
+  eventName: string;
+  country: string;
+  location: string;
+  drivers: TelemetryDriverInfo[];
+  driver1: SelectedLapSummary;
+  driver2: SelectedLapSummary;
+  points: TelemetryPoint[];
+}
