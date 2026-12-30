@@ -1,20 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  Loader2,
-  MapPin,
-  Pause,
-  Play,
-  RotateCcw,
-  Timer,
-} from "lucide-react";
-import { fetchReplayData, fetchTrackLayout } from "@/lib/api";
+import { ArrowLeft, Loader2, MapPin } from "lucide-react";
+import ReplaySidebar from "@/components/ReplaySidebar";
+import { useReplayPlayback } from "@/components/ReplayPlaybackProvider";
+import { fetchTrackLayout } from "@/lib/api";
 import type {
   PitPoint,
-  ReplayResponse,
   TrackLayoutResponse,
   TrackPoint,
 } from "@/lib/types";
@@ -104,42 +97,21 @@ export default function TrackMapView({
 }: TrackMapViewProps) {
   const [sessionName] = useState<string>(initialSession);
   const [track, setTrack] = useState<TrackLayoutResponse | null>(null);
-  const [replay, setReplay] = useState<ReplayResponse | null>(null);
   const [loadingTrack, setLoadingTrack] = useState<boolean>(true);
-  const [loadingReplay, setLoadingReplay] = useState<boolean>(true);
   const [trackError, setTrackError] = useState<string | null>(null);
-  const [replayError, setReplayError] = useState<string | null>(null);
 
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [playbackSpeed, setPlaybackSpeed] = useState<number>(10);
-  const [currentTime, setCurrentTime] = useState<number>(0);
-  const [positionFlash, setPositionFlash] = useState<
-    Record<string, "up" | "down">
-  >({});
-
-  const lastRafRef = useRef<number | null>(null);
-  const prevRankRef = useRef<Record<string, number>>({});
-  const flashTimersRef = useRef<Record<string, number>>({});
+  const { replay, currentTime, ensureSessionLoaded } = useReplayPlayback();
 
   useEffect(() => {
-    const timers = flashTimersRef.current;
-    return () => {
-      for (const id of Object.values(timers)) {
-        window.clearTimeout(id);
-      }
-    };
-  }, []);
+    ensureSessionLoaded(year, roundNumber, sessionName);
+  }, [year, roundNumber, sessionName, ensureSessionLoaded]);
 
   useEffect(() => {
     let active = true;
-    setIsPlaying(false);
-    setCurrentTime(0);
 
-    async function load() {
+    async function loadTrack() {
       setLoadingTrack(true);
-      setLoadingReplay(true);
       setTrackError(null);
-      setReplayError(null);
 
       try {
         const trackData = await fetchTrackLayout(year, roundNumber, sessionName);
@@ -156,63 +128,13 @@ export default function TrackMapView({
       } finally {
         if (active) setLoadingTrack(false);
       }
-
-      try {
-        const replayData = await fetchReplayData(year, roundNumber, sessionName);
-        if (!active) return;
-        setReplay(replayData);
-      } catch (err) {
-        if (!active) return;
-        setReplay(null);
-        setReplayError(
-          err instanceof Error
-            ? err.message
-            : "Failed to load driver replay positions."
-        );
-      } finally {
-        if (active) setLoadingReplay(false);
-      }
     }
 
-    load();
+    loadTrack();
     return () => {
       active = false;
     };
   }, [year, roundNumber, sessionName]);
-
-  // 60fps playback loop
-  useEffect(() => {
-    if (!isPlaying || !replay) {
-      lastRafRef.current = null;
-      return;
-    }
-
-    let rafId = 0;
-    const step = (timestamp: number) => {
-      if (lastRafRef.current === null) {
-        lastRafRef.current = timestamp;
-      }
-      const dtSec = (timestamp - lastRafRef.current) / 1000;
-      lastRafRef.current = timestamp;
-
-      setCurrentTime((prev) => {
-        const next = prev + dtSec * playbackSpeed;
-        if (next >= replay.durationSeconds) {
-          setIsPlaying(false);
-          return replay.durationSeconds;
-        }
-        return next;
-      });
-
-      rafId = requestAnimationFrame(step);
-    };
-
-    rafId = requestAnimationFrame(step);
-    return () => {
-      cancelAnimationFrame(rafId);
-      lastRafRef.current = null;
-    };
-  }, [isPlaying, playbackSpeed, replay]);
 
   const fullOutlinePath = useMemo(
     () => (track ? buildTrackOutlinePath(track.points) : ""),
@@ -255,111 +177,6 @@ export default function TrackMapView({
       return { driver, pos: [x, y] as [number, number] };
     });
   }, [replay, currentTime]);
-
-  const ROW_HEIGHT = 38;
-
-  const standingsByDriver = useMemo(() => {
-    if (!replay || replay.frameCount === 0) return [];
-    const idx0 = Math.min(
-      Math.max(0, Math.floor(currentTime / replay.stepSeconds)),
-      replay.frameCount - 1
-    );
-    const frameOrder =
-      replay.order?.[idx0] ?? replay.drivers.map((_, i) => i);
-    const frameIntervals = replay.intervals?.[idx0] ?? [];
-    const framePositions = replay.positions[idx0] ?? [];
-
-    const byDriver = new Array<{
-      posIdx: number;
-      position: number;
-      driver: (typeof replay.drivers)[number];
-      isOut: boolean;
-      gapText: string;
-    }>(replay.drivers.length);
-
-    frameOrder.forEach((dIdx, posIdx) => {
-      const driver = replay.drivers[dIdx];
-      const isOut = framePositions[dIdx] === null;
-      const interval = frameIntervals[posIdx] ?? null;
-
-      let gapText = "—";
-      if (isOut) {
-        gapText = "OUT";
-      } else if (posIdx === 0) {
-        gapText = "LEADER";
-      } else if (interval !== null) {
-        if (interval < 0) {
-          const lapsBehind = Math.abs(Math.round(interval));
-          gapText = `+${lapsBehind} LAP${lapsBehind > 1 ? "S" : ""}`;
-        } else {
-          gapText = `+${interval.toFixed(3)}`;
-        }
-      }
-
-      byDriver[dIdx] = {
-        posIdx,
-        position: posIdx + 1,
-        driver,
-        isOut,
-        gapText,
-      };
-    });
-
-    return byDriver;
-  }, [replay, currentTime]);
-
-  useEffect(() => {
-    if (standingsByDriver.length === 0) {
-      prevRankRef.current = {};
-      return;
-    }
-
-    const nextRanks: Record<string, number> = {};
-    const changed: Record<string, "up" | "down"> = {};
-
-    for (const row of standingsByDriver) {
-      if (!row) continue;
-      const key = row.driver.driverNumber;
-      nextRanks[key] = row.position;
-      const prev = prevRankRef.current[key];
-      if (prev !== undefined && prev !== row.position) {
-        changed[key] = row.position < prev ? "up" : "down";
-      }
-    }
-
-    prevRankRef.current = nextRanks;
-    if (Object.keys(changed).length === 0) return;
-
-    setPositionFlash((cur) => ({ ...cur, ...changed }));
-    for (const key of Object.keys(changed)) {
-      const existing = flashTimersRef.current[key];
-      if (existing !== undefined) {
-        window.clearTimeout(existing);
-      }
-      flashTimersRef.current[key] = window.setTimeout(() => {
-        delete flashTimersRef.current[key];
-        setPositionFlash((cur) => {
-          if (!(key in cur)) return cur;
-          const copy = { ...cur };
-          delete copy[key];
-          return copy;
-        });
-      }, 3000);
-    }
-  }, [standingsByDriver]);
-
-  const handleTogglePlay = () => {
-    if (!replay) return;
-    if (!isPlaying && currentTime >= replay.durationSeconds) {
-      setCurrentTime(0);
-    }
-    setIsPlaying((prev) => !prev);
-  };
-
-  const handleReset = () => {
-    setIsPlaying(false);
-    setCurrentTime(0);
-  };
 
   return (
     <div className="min-h-screen bg-pit-bg text-slate-100">
@@ -754,199 +571,12 @@ export default function TrackMapView({
             ) : null}
           </section>
 
-          {/* Right 1/3: Replay Controls & Drivers */}
-          <section className="flex flex-col justify-between rounded-xl border border-pit-border bg-pit-surface p-5 lg:col-span-4">
-            <div>
-              <div className="flex items-center justify-between border-b border-pit-border pb-4">
-                <div className="flex items-center gap-2">
-                  <Timer className="h-4 w-4 text-pit-red" />
-                  <h2 className="text-sm font-semibold uppercase tracking-wider text-white">
-                    Race Replay Controls
-                  </h2>
-                </div>
-                <span className="rounded-full border border-pit-border bg-pit-elevated px-2.5 py-0.5 font-mono text-[11px] font-medium text-slate-200">
-                  {isPlaying ? "Playing" : replay ? "Ready" : "Loading"}
-                </span>
-              </div>
-
-              {/* Playback Controls */}
-              <div className="mt-4 space-y-4">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={!replay || loadingReplay}
-                    onClick={handleTogglePlay}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-pit-red px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-pit-red/20 transition hover:bg-pit-redHover disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {loadingReplay ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Loading Drivers...
-                      </>
-                    ) : isPlaying ? (
-                      <>
-                        <Pause className="h-4 w-4 fill-white" />
-                        Pause
-                      </>
-                    ) : (
-                      <>
-                        <Play className="h-4 w-4 fill-white" />
-                        Play
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!replay}
-                    onClick={handleReset}
-                    title="Reset to start"
-                    className="inline-flex items-center justify-center rounded-lg border border-pit-border bg-pit-elevated p-2.5 text-slate-200 transition hover:border-slate-500 hover:text-white disabled:opacity-40"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                  </button>
-                </div>
-
-                {/* Timeline Scrubber */}
-                {replay && (
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between font-mono text-xs text-pit-muted">
-                      <span>{formatClock(currentTime)}</span>
-                      <span>{formatClock(replay.durationSeconds)}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={replay.durationSeconds}
-                      step={replay.stepSeconds}
-                      value={currentTime}
-                      onChange={(e) => setCurrentTime(Number(e.target.value))}
-                      className="h-2 w-full cursor-pointer accent-pit-red"
-                    />
-                  </div>
-                )}
-
-                {/* Speed Selector */}
-                <div className="flex items-center justify-between gap-2 border-t border-pit-border pt-3">
-                  <span className="text-xs font-medium text-pit-muted">
-                    Speed
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {SPEED_OPTIONS.map((spd) => (
-                      <button
-                        key={spd}
-                        type="button"
-                        onClick={() => setPlaybackSpeed(spd)}
-                        className={`rounded px-2 py-1 font-mono text-xs font-semibold transition ${
-                          playbackSpeed === spd
-                            ? "bg-pit-red text-white"
-                            : "bg-pit-elevated text-slate-300 hover:bg-pit-border hover:text-white"
-                        }`}
-                      >
-                        {spd}x
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {replayError && (
-                  <div className="rounded-lg border border-rose-500/40 bg-rose-950/20 p-3 text-xs text-rose-200">
-                    {replayError}
-                  </div>
-                )}
-              </div>
-
-              {/* Gap to Driver Ahead (Single Column) */}
-              {replay && (
-                <div className="mt-5 border-t border-pit-border pt-4">
-                  <div className="mb-2.5 flex items-center justify-between">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-pit-muted">
-                      Interval ({replay.drivers.length})
-                    </h3>
-                    <span className="text-[11px] text-pit-muted">
-                      Gap to Ahead
-                    </span>
-                  </div>
-                  <div className="max-h-[360px] overflow-y-auto pr-1">
-                    <div
-                      className="relative w-full"
-                      style={{
-                        height: `${replay.drivers.length * ROW_HEIGHT}px`,
-                      }}
-                    >
-                      {standingsByDriver.map((row) => {
-                        if (!row) return null;
-                        const { posIdx, position, driver, isOut, gapText } = row;
-                        const flash = positionFlash[driver.driverNumber];
-                        return (
-                          <div
-                            key={driver.driverNumber}
-                            style={{
-                              transform: `translateY(${posIdx * ROW_HEIGHT}px)`,
-                              height: "34px",
-                            }}
-                            className={`absolute left-0 right-0 top-0 flex w-full items-center justify-between rounded-md border px-3 text-xs transition-[transform,border-color,background-color] duration-300 ease-out ${
-                              flash === "up"
-                                ? "z-10 border-emerald-400/80 bg-emerald-950/50"
-                                : flash === "down"
-                                ? "z-10 border-rose-400/80 bg-rose-950/40"
-                                : isOut
-                                ? "border-pit-border bg-pit-bg/40 opacity-50"
-                                : "border-pit-border bg-pit-elevated/40"
-                            }`}
-                          >
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              <span className="w-5 text-right font-mono text-[11px] font-semibold text-pit-muted">
-                                {position}
-                              </span>
-                              <span
-                                className="h-3 w-3 shrink-0 rounded-full border border-black/40"
-                                style={{ backgroundColor: driver.teamColor }}
-                              />
-                              <span className="font-mono font-bold text-white">
-                                {driver.abbreviation}
-                              </span>
-                              <span className="truncate text-[11px] text-pit-muted">
-                                #{driver.driverNumber}
-                              </span>
-                              {flash === "up" && (
-                                <span className="text-[10px] font-bold text-emerald-400">
-                                  ▲
-                                </span>
-                              )}
-                              {flash === "down" && (
-                                <span className="text-[10px] font-bold text-rose-400">
-                                  ▼
-                                </span>
-                              )}
-                            </div>
-                            <span
-                              className={`font-mono text-xs font-semibold tabular-nums ${
-                                isOut
-                                  ? "text-pit-muted"
-                                  : position === 1
-                                  ? "text-emerald-400"
-                                  : "text-slate-200"
-                              }`}
-                            >
-                              {gapText}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-5 rounded-lg border border-pit-border bg-pit-elevated/40 p-3 text-xs text-pit-muted">
-              Selected session:{" "}
-              <span className="font-semibold text-slate-200">
-                {year} · Round {roundNumber} · {sessionName}
-              </span>
-            </div>
-          </section>
+          {/* Right 1/3: Persistent Replay Controls & Gap Timing Sheet */}
+          <ReplaySidebar
+            year={year}
+            roundNumber={roundNumber}
+            sessionName={sessionName}
+          />
         </div>
       </main>
     </div>

@@ -86,6 +86,7 @@ export interface ReplayResponse {
   positions: Array<Array<[number, number] | null>>;
   order?: number[][];
   intervals?: Array<Array<number | null>>;
+  fractions?: Array<Array<number | null>>;
 }
 
 export interface LapOption {
@@ -142,6 +143,8 @@ export interface TelemetryComparisonResponse {
   eventName: string;
   country: string;
   location: string;
+  sector1EndDistance: number;
+  sector2EndDistance: number;
   drivers: TelemetryDriverInfo[];
   driver1: SelectedLapSummary;
   driver2: SelectedLapSummary;

@@ -65,6 +65,8 @@ class TelemetryComparisonResponse(BaseModel):
     eventName: str
     country: str
     location: str
+    sector1EndDistance: float
+    sector2EndDistance: float
     drivers: list[TelemetryDriverInfo]
     driver1: SelectedLapSummary
     driver2: SelectedLapSummary
@@ -255,6 +257,27 @@ def get_telemetry_comparison(
 
     grid = np.linspace(min_dist, max_dist, 280)
 
+    # Compute sector distance boundaries from Driver 1's sector times
+    s1_td = lap1.get("Sector1Time")
+    s2_td = lap1.get("Sector2Time")
+    if (
+        s1_td is not None
+        and s2_td is not None
+        and not pd.isna(s1_td)
+        and not pd.isna(s2_td)
+    ):
+        s1_sec = float(s1_td.total_seconds())
+        s2_end_sec = s1_sec + float(s2_td.total_seconds())
+        t1_sorted_idx = np.argsort(ch1["time"])
+        t1_s = ch1["time"][t1_sorted_idx]
+        d1_s = ch1["dist"][t1_sorted_idx]
+        s1_end_dist = float(np.interp(s1_sec, t1_s, d1_s))
+        s2_end_dist = float(np.interp(s2_end_sec, t1_s, d1_s))
+    else:
+        span_d = max_dist - min_dist
+        s1_end_dist = min_dist + span_d / 3.0
+        s2_end_dist = min_dist + (2.0 * span_d) / 3.0
+
     t1 = np.interp(grid, ch1["dist"], ch1["time"])
     t2 = np.interp(grid, ch2["dist"], ch2["time"])
     delta = t1 - t2
@@ -319,6 +342,8 @@ def get_telemetry_comparison(
         eventName=_safe_str(event.get("EventName"), f"Round {round_number}"),
         country=_safe_str(event.get("Country")),
         location=_safe_str(event.get("Location")),
+        sector1EndDistance=round(s1_end_dist, 1),
+        sector2EndDistance=round(s2_end_dist, 1),
         drivers=drivers,
         driver1=build_summary(lap1, d1_abbr),
         driver2=build_summary(lap2, d2_abbr),

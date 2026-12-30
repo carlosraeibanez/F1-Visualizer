@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ReplayPlaybackProvider } from "@/components/ReplayPlaybackProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -15,7 +16,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark">
       <body className="min-h-screen bg-pit-bg text-slate-100 antialiased">
-        {children}
+        <ReplayPlaybackProvider>{children}</ReplayPlaybackProvider>
       </body>
     </html>
   );
