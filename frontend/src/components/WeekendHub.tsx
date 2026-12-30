@@ -12,7 +12,7 @@ import {
   Search,
   Zap,
 } from "lucide-react";
-import { checkHealth, fetchSchedule, fetchYears } from "@/lib/api";
+import { checkHealth, fetchSchedule, fetchYears, preloadSession } from "@/lib/api";
 import type { RaceRound } from "@/lib/types";
 
 const FALLBACK_YEARS = [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018];
@@ -144,6 +144,12 @@ export default function WeekendHub() {
       null,
     [rounds, selectedRoundNumber]
   );
+
+  // Preload the selected round/session into the backend buffer in the background
+  useEffect(() => {
+    if (!selectedRound || !selectedSessionName) return;
+    preloadSession(selectedYear, selectedRound.roundNumber, selectedSessionName);
+  }, [selectedYear, selectedRound, selectedSessionName]);
 
   const handleSelectRound = (round: RaceRound) => {
     setSelectedRoundNumber(round.roundNumber);

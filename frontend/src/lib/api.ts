@@ -111,3 +111,15 @@ export async function fetchTelemetryComparison(
   }
   return (await res.json()) as TelemetryComparisonResponse;
 }
+
+export async function preloadSession(
+  year: number,
+  roundNumber: number,
+  session: string = "Race"
+): Promise<void> {
+  const params = new URLSearchParams({ session });
+  await fetch(
+    `${API_BASE}/api/preload/${year}/${roundNumber}?${params.toString()}`,
+    { method: "POST" }
+  ).catch(() => {});
+}

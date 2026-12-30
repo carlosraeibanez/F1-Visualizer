@@ -9,6 +9,7 @@ import pandas as pd
 from pydantic import BaseModel
 
 from services.replay_service import _resolve_team_color, _safe_str
+from services.session_buffer import get_or_load_session
 
 
 class LapOption(BaseModel):
@@ -167,8 +168,12 @@ def get_telemetry_comparison(
     lap1_num: int | None = None,
     lap2_num: int | None = None,
 ) -> TelemetryComparisonResponse:
-    session = fastf1.get_session(year, round_number, session_name)
-    session.load(laps=True, telemetry=True, weather=False, messages=False)
+    entry = get_or_load_session(year, round_number, session_name)
+    cache_key = (driver1_abbr, driver2_abbr, lap1_num, lap2_num)
+    if cache_key in entry.telemetry_cache:
+        return entry.telemetry_cache[cache_key]
+
+    session = entry.session
 
     try:
         laps = session.laps
@@ -335,7 +340,7 @@ def get_telemetry_comparison(
         )
 
     event = session.event
-    return TelemetryComparisonResponse(
+    result = TelemetryComparisonResponse(
         year=year,
         roundNumber=round_number,
         sessionName=_safe_str(session.name, session_name),
@@ -349,3 +354,5 @@ def get_telemetry_comparison(
         driver2=build_summary(lap2, d2_abbr),
         points=points,
     )
+    entry.telemetry_cache[cache_key] = result
+    return result

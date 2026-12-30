@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel
 
+from services.session_buffer import get_or_load_session
+
 
 class TrackPoint(BaseModel):
     x: float
@@ -363,8 +365,11 @@ def build_track_context(
 def get_track_layout(
     year: int, round_number: int, session_name: str = "Race"
 ) -> TrackLayoutResponse:
-    session = fastf1.get_session(year, round_number, session_name)
-    session.load(laps=True, telemetry=True, weather=False, messages=False)
+    entry = get_or_load_session(year, round_number, session_name)
+    if entry.track_layout is not None:
+        return entry.track_layout
+
+    session = entry.session
 
     tf, norm_track, sectors, norm_pit_lane, norm_entrance, norm_exit = (
         build_track_context(session, year, round_number, session_name)
@@ -516,7 +521,7 @@ def get_track_layout(
         )
 
     event = session.event
-    return TrackLayoutResponse(
+    result = TrackLayoutResponse(
         year=year,
         roundNumber=round_number,
         sessionName=_safe_str(session.name, session_name),
@@ -534,3 +539,5 @@ def get_track_layout(
         pitExit=pit_exit,
         sectorLabels=sector_labels,
     )
+    entry.track_layout = result
+    return result

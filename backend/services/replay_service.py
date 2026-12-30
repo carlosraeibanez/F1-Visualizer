@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel
 
+from services.session_buffer import get_or_load_session
 from services.track_service import apply_track_transform, build_track_context
 
 TEAM_COLOR_FALLBACKS: dict[str, str] = {
@@ -145,8 +146,11 @@ def _compute_driver_progress(
 def get_replay_data(
     year: int, round_number: int, session_name: str = "Race"
 ) -> ReplayResponse:
-    session = fastf1.get_session(year, round_number, session_name)
-    session.load(laps=True, telemetry=True, weather=False, messages=False)
+    entry = get_or_load_session(year, round_number, session_name)
+    if entry.replay_data is not None:
+        return entry.replay_data
+
+    session = entry.session
 
     tf, norm_track, _, _, _, _ = build_track_context(
         session, year, round_number, session_name
@@ -375,7 +379,7 @@ def get_replay_data(
         order.append(frame_order)
         intervals.append(frame_intervals)
 
-    return ReplayResponse(
+    result = ReplayResponse(
         year=year,
         roundNumber=round_number,
         sessionName=_safe_str(session.name, session_name),
@@ -389,3 +393,5 @@ def get_replay_data(
         fractions=fractions,
         currentLaps=current_laps,
     )
+    entry.replay_data = result
+    return result

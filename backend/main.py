@@ -5,11 +5,12 @@ from typing import Any
 from dotenv import load_dotenv
 import fastf1
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from services.replay_service import ReplayResponse, get_replay_data
+from services.session_buffer import clear_session_buffer, get_buffered_entry
 from services.telemetry_service import (
     TelemetryComparisonResponse,
     get_telemetry_comparison,
@@ -230,3 +231,42 @@ def get_telemetry(
             status_code=502,
             detail=f"Failed to load telemetry for {year} Round {round_number}: {exc}",
         ) from exc
+
+
+def _warm_session_buffer(year: int, round_number: int, session_name: str) -> None:
+    try:
+        get_track_layout(year=year, round_number=round_number, session_name=session_name)
+        get_replay_data(year=year, round_number=round_number, session_name=session_name)
+    except Exception:
+        # Preload is best-effort; foreground requests surface detailed errors if needed
+        pass
+
+
+@app.post("/api/preload/{year}/{round_number}")
+def preload_session(
+    year: int,
+    round_number: int,
+    background_tasks: BackgroundTasks,
+    session: str = Query(default="Race", description="Session name, e.g. Race, Qualifying, Sprint"),
+) -> dict[str, str]:
+    current_year = datetime.now().year
+    if year < MIN_TELEMETRY_YEAR or year > current_year + 1:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Year must be between {MIN_TELEMETRY_YEAR} and {current_year + 1}.",
+        )
+    if round_number < 1:
+        raise HTTPException(status_code=400, detail="Round number must be >= 1.")
+
+    existing = get_buffered_entry(year, round_number, session)
+    if existing is not None and existing.track_layout is not None and existing.replay_data is not None:
+        return {"status": "ready"}
+
+    background_tasks.add_task(_warm_session_buffer, year, round_number, session)
+    return {"status": "loading"}
+
+
+@app.post("/api/buffer/clear")
+def clear_buffer() -> dict[str, str]:
+    clear_session_buffer()
+    return {"status": "cleared"}
