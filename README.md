@@ -8,11 +8,14 @@ An interactive Formula 1 telemetry visualizer and race strategy application powe
   - Browse FIA Formula 1 seasons (2018–present)
   - Search and filter Grand Prix rounds with Sprint weekend badges
   - Inspect weekend sessions (`FP1`, `FP2`, `FP3`, `Qualifying`, `Sprint`, `Race`) and launch into the **Replay** view
-- **Top-Down Track Layout & Sector Map (`/replay`)**
+- **Live Track Replay & Timing Sheet (`/replay`)**
   - Top-down SVG circuit map oriented using FastF1 circuit rotation
-  - Track divided and labeled by **Sector 1**, **Sector 2**, and **Sector 3**
+  - Track divided and labeled by **Sector 1**, **Sector 2**, and **Sector 3** with collision-free label placement
   - **Start / Finish** line marker, **Pit Entrance**, **Pit Exit**, and pit lane path (when available in session telemetry)
-  - Session switcher (`Race`, `Qualifying`, `Sprint`, `Practice 1`) and standby panel for upcoming live replay controls
+  - All 20 drivers rendered as team-colored circles with 3-letter abbreviations and 60 FPS interpolated movement
+  - **Play / Pause**, **Reset**, timeline scrubber, and playback speed selector (`1x`, `2x`, `5x`, `10x`, `20x`) starting from Lights Out
+  - Single-column **Interval (Gap to Ahead)** timing sheet initialized by `GridPosition`, updated every 1 second to `0.001s` precision, with smooth overtake slide animations and 3-second gain/loss highlights
+  - Session switcher (`Race`, `Qualifying`, `Sprint`, `Practice 1`)
 
 ---
 
@@ -21,8 +24,10 @@ An interactive Formula 1 telemetry visualizer and race strategy application powe
 ```text
 f1_visualizer/
 ├── backend/
-│   ├── main.py                  # FastAPI app & REST endpoints
-│   ├── services/track_service.py# FastF1 track layout, sectors & pit extraction
+│   ├── main.py                   # FastAPI app & REST endpoints
+│   ├── services/
+│   │   ├── track_service.py      # FastF1 track layout, sectors, pit & label placement
+│   │   └── replay_service.py     # 1s resampled driver positions, order & interval gaps
 │   ├── requirements.txt
 │   ├── .env.example
 │   └── Dockerfile
@@ -99,3 +104,4 @@ Open `http://localhost:3000` in your browser.
 | `GET` | `/api/years` | Supported seasons (`2018`–present) |
 | `GET` | `/api/schedule/{year}` | Grand Prix rounds and sessions for a season |
 | `GET` | `/api/track/{year}/{round_number}?session=Race` | Top-down track coordinates, sectors 1–3, start/finish, and pit entrance/exit |
+| `GET` | `/api/replay/{year}/{round_number}?session=Race` | 1s resampled `(X, Y)` driver positions, team colors, live running order, and intervals |
