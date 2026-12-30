@@ -34,7 +34,7 @@ const SECTOR_COLORS: Record<
   3: { stroke: "#FACC15", badgeBg: "#2D2508", text: "#FDE047" },
 };
 
-const SPEED_OPTIONS = [1, 5, 10, 25, 50];
+const SPEED_OPTIONS = [1, 2, 5, 10, 20];
 
 function formatClock(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
