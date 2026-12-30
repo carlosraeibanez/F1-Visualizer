@@ -171,12 +171,12 @@ export default function TrackMapView({
         </div>
       </header>
 
-      {/* Split Layout: Left Half = Track Map, Right Half = Replay Placeholder */}
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      {/* Split Layout: Left 2/3 = Track Map, Right 1/3 = Replay Placeholder */}
+      <main className="w-full px-4 py-4 sm:px-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left Half: Top-Down Track Layout */}
-          <section className="rounded-xl border border-pit-border bg-pit-surface p-4 sm:p-5 lg:col-span-6">
-            <div className="mb-3 flex items-center justify-between">
+          {/* Left 2/3: Top-Down Track Layout */}
+          <section className="flex flex-col lg:col-span-8">
+            <div className="mb-2 flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-semibold uppercase tracking-wider text-white">
                   Circuit Layout &amp; Sectors
@@ -193,14 +193,14 @@ export default function TrackMapView({
             </div>
 
             {loading ? (
-              <div className="flex h-[480px] flex-col items-center justify-center gap-3 rounded-xl border border-pit-border bg-pit-bg/60 text-sm text-pit-muted">
+              <div className="flex h-[calc(100vh-175px)] min-h-[540px] flex-col items-center justify-center gap-3 text-sm text-pit-muted">
                 <Loader2 className="h-6 w-6 animate-spin text-pit-red" />
                 <span>
                   Loading {year} Round {roundNumber} ({sessionName}) telemetry from FastF1...
                 </span>
               </div>
             ) : error ? (
-              <div className="flex h-[480px] flex-col items-center justify-center rounded-xl border border-rose-500/40 bg-rose-950/20 p-6 text-center">
+              <div className="flex h-[calc(100vh-175px)] min-h-[540px] flex-col items-center justify-center rounded-xl border border-rose-500/40 bg-rose-950/20 p-6 text-center">
                 <p className="text-sm font-semibold text-rose-200">
                   Track layout unavailable for {sessionName}
                 </p>
@@ -211,13 +211,12 @@ export default function TrackMapView({
               </div>
             ) : track ? (
               <>
-                <div className="overflow-hidden rounded-xl border border-pit-border bg-[#07090D] p-2">
-                  <svg
-                    viewBox={`0 0 ${track.viewBoxWidth} ${track.viewBoxHeight}`}
-                    className="h-[460px] w-full select-none"
-                    role="img"
-                    aria-label={`${track.eventName} top-down track map`}
-                  >
+                <svg
+                  viewBox={`0 0 ${track.viewBoxWidth} ${track.viewBoxHeight}`}
+                  className="h-[calc(100vh-175px)] min-h-[540px] w-full select-none"
+                  role="img"
+                  aria-label={`${track.eventName} top-down track map`}
+                >
                     {/* Subtle track asphalt casing */}
                     <path
                       d={fullOutlinePath}
@@ -406,7 +405,6 @@ export default function TrackMapView({
                       );
                     })}
                   </svg>
-                </div>
 
                 {/* Map Legend */}
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-pit-border bg-pit-elevated/50 px-3 py-2 text-xs">
@@ -445,8 +443,8 @@ export default function TrackMapView({
             ) : null}
           </section>
 
-          {/* Right Half: Future Active Replay Panel */}
-          <section className="flex flex-col justify-between rounded-xl border border-pit-border bg-pit-surface p-5 lg:col-span-6">
+          {/* Right 1/3: Future Active Replay Panel */}
+          <section className="flex flex-col justify-between rounded-xl border border-pit-border bg-pit-surface p-5 lg:col-span-4">
             <div>
               <div className="flex items-center justify-between border-b border-pit-border pb-4">
                 <div className="flex items-center gap-2">
