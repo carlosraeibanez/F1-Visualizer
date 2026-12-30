@@ -28,6 +28,8 @@ export interface TrackPoint {
 export interface PitPoint {
   x: number;
   y: number;
+  labelX?: number | null;
+  labelY?: number | null;
 }
 
 export interface StartFinishMarker {
@@ -35,6 +37,8 @@ export interface StartFinishMarker {
   y: number;
   nx: number;
   ny: number;
+  labelX?: number | null;
+  labelY?: number | null;
 }
 
 export interface SectorLabel {

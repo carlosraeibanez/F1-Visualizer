@@ -415,14 +415,26 @@ export default function TrackMapView({
                       strokeWidth={2}
                       strokeDasharray="4 4"
                     />
+                    <line
+                      x1={track.startFinish.x}
+                      y1={track.startFinish.y}
+                      x2={track.startFinish.labelX ?? track.startFinish.x}
+                      y2={track.startFinish.labelY ?? track.startFinish.y - 36}
+                      stroke="#94A3B8"
+                      strokeWidth={1}
+                      strokeDasharray="3 3"
+                      opacity={0.75}
+                    />
                     <g
-                      transform={`translate(${track.startFinish.x}, ${
-                        track.startFinish.y - 26
+                      transform={`translate(${
+                        track.startFinish.labelX ?? track.startFinish.x
+                      }, ${
+                        track.startFinish.labelY ?? track.startFinish.y - 36
                       })`}
                     >
                       <rect
                         x={-48}
-                        y={-12}
+                        y={-11}
                         width={96}
                         height={22}
                         rx={5}
@@ -432,7 +444,7 @@ export default function TrackMapView({
                       />
                       <text
                         textAnchor="middle"
-                        y={3}
+                        y={3.5}
                         fill="#FFFFFF"
                         fontSize={11}
                         fontWeight={700}
@@ -444,16 +456,32 @@ export default function TrackMapView({
 
                   {/* Pit Entrance Marker */}
                   {track.pitEntrance && (
-                    <g
-                      transform={`translate(${track.pitEntrance.x}, ${track.pitEntrance.y})`}
-                    >
+                    <g>
+                      <line
+                        x1={track.pitEntrance.x}
+                        y1={track.pitEntrance.y}
+                        x2={track.pitEntrance.labelX ?? track.pitEntrance.x}
+                        y2={track.pitEntrance.labelY ?? track.pitEntrance.y + 34}
+                        stroke="#10B981"
+                        strokeWidth={1}
+                        strokeDasharray="3 3"
+                        opacity={0.75}
+                      />
                       <circle
+                        cx={track.pitEntrance.x}
+                        cy={track.pitEntrance.y}
                         r={7}
                         fill="#10B981"
                         stroke="#07090D"
                         strokeWidth={2}
                       />
-                      <g transform="translate(0, 22)">
+                      <g
+                        transform={`translate(${
+                          track.pitEntrance.labelX ?? track.pitEntrance.x
+                        }, ${
+                          track.pitEntrance.labelY ?? track.pitEntrance.y + 34
+                        })`}
+                      >
                         <rect
                           x={-44}
                           y={-10}
@@ -466,7 +494,7 @@ export default function TrackMapView({
                         />
                         <text
                           textAnchor="middle"
-                          y={3}
+                          y={3.5}
                           fill="#6EE7B7"
                           fontSize={10.5}
                           fontWeight={700}
@@ -479,16 +507,32 @@ export default function TrackMapView({
 
                   {/* Pit Exit Marker */}
                   {track.pitExit && (
-                    <g
-                      transform={`translate(${track.pitExit.x}, ${track.pitExit.y})`}
-                    >
+                    <g>
+                      <line
+                        x1={track.pitExit.x}
+                        y1={track.pitExit.y}
+                        x2={track.pitExit.labelX ?? track.pitExit.x}
+                        y2={track.pitExit.labelY ?? track.pitExit.y - 34}
+                        stroke="#F97316"
+                        strokeWidth={1}
+                        strokeDasharray="3 3"
+                        opacity={0.75}
+                      />
                       <circle
+                        cx={track.pitExit.x}
+                        cy={track.pitExit.y}
                         r={7}
                         fill="#F97316"
                         stroke="#07090D"
                         strokeWidth={2}
                       />
-                      <g transform="translate(0, -22)">
+                      <g
+                        transform={`translate(${
+                          track.pitExit.labelX ?? track.pitExit.x
+                        }, ${
+                          track.pitExit.labelY ?? track.pitExit.y - 34
+                        })`}
+                      >
                         <rect
                           x={-34}
                           y={-10}
@@ -501,7 +545,7 @@ export default function TrackMapView({
                         />
                         <text
                           textAnchor="middle"
-                          y={3}
+                          y={3.5}
                           fill="#FDBA74"
                           fontSize={10.5}
                           fontWeight={700}
