@@ -1,0 +1,130 @@
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import fastf1
+import pandas as pd
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+CACHE_DIR = Path(__file__).resolve().parent / "fastf1_cache"
+CACHE_DIR.mkdir(parents=True, exist_ok=True)
+fastf1.Cache.enable_cache(str(CACHE_DIR))
+
+MIN_TELEMETRY_YEAR = 2018
+
+app = FastAPI(
+    title="F1 Telemetry & Strategy API",
+    version="0.1.0",
+    description="FastF1-powered backend for F1 telemetry visualization and race strategy analysis.",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class SessionSummary(BaseModel):
+    name: str
+    date: str | None = None
+
+
+class RaceRound(BaseModel):
+    roundNumber: int
+    eventName: str
+    officialEventName: str
+    country: str
+    location: str
+    eventDate: str | None = None
+    eventFormat: str
+    sessions: list[SessionSummary]
+
+
+class ScheduleResponse(BaseModel):
+    year: int
+    rounds: list[RaceRound]
+
+
+def _safe_str(value: Any, default: str = "") -> str:
+    if value is None or pd.isna(value):
+        return default
+    return str(value)
+
+
+def _safe_iso_date(value: Any) -> str | None:
+    if value is None or pd.isna(value):
+        return None
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return str(value)
+
+
+@app.get("/api/health")
+def health_check() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/api/years")
+def get_available_years() -> dict[str, list[int]]:
+    current_year = datetime.now().year
+    years = list(range(current_year, MIN_TELEMETRY_YEAR - 1, -1))
+    return {"years": years}
+
+
+@app.get("/api/schedule/{year}", response_model=ScheduleResponse)
+def get_schedule(year: int) -> ScheduleResponse:
+    current_year = datetime.now().year
+    if year < MIN_TELEMETRY_YEAR or year > current_year + 1:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Year must be between {MIN_TELEMETRY_YEAR} and {current_year + 1}.",
+        )
+
+    try:
+        schedule = fastf1.get_event_schedule(year, include_testing=False)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to load FastF1 schedule for {year}: {exc}",
+        ) from exc
+
+    rounds: list[RaceRound] = []
+    for _, row in schedule.iterrows():
+        round_num = int(row.get("RoundNumber", 0) or 0)
+        if round_num <= 0:
+            continue
+
+        sessions: list[SessionSummary] = []
+        for idx in range(1, 6):
+            session_name = _safe_str(row.get(f"Session{idx}"))
+            if not session_name:
+                continue
+            session_date = _safe_iso_date(
+                row.get(f"Session{idx}DateUtc") or row.get(f"Session{idx}Date")
+            )
+            sessions.append(SessionSummary(name=session_name, date=session_date))
+
+        rounds.append(
+            RaceRound(
+                roundNumber=round_num,
+                eventName=_safe_str(row.get("EventName"), f"Round {round_num}"),
+                officialEventName=_safe_str(
+                    row.get("OfficialEventName"), _safe_str(row.get("EventName"))
+                ),
+                country=_safe_str(row.get("Country")),
+                location=_safe_str(row.get("Location")),
+                eventDate=_safe_iso_date(row.get("EventDate")),
+                eventFormat=_safe_str(row.get("EventFormat"), "conventional"),
+                sessions=sessions,
+            )
+        )
+
+    return ScheduleResponse(year=year, rounds=rounds)
