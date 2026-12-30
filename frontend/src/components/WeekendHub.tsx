@@ -1,17 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity,
   Calendar,
   ChevronDown,
   Flag,
-  Gauge,
-  Layers,
   Loader2,
   MapPin,
+  Play,
   Search,
-  Timer,
   Zap,
 } from "lucide-react";
 import { checkHealth, fetchSchedule, fetchYears } from "@/lib/api";
@@ -483,50 +481,16 @@ export default function WeekendHub() {
                     </div>
                   </div>
 
-                  {/* Upcoming Analysis Modules */}
+                  {/* Replay Launch Button */}
                   <div className="mt-5 border-t border-pit-border pt-4">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-pit-muted">
-                      Analysis Modules (Ready to Build Next)
-                    </h3>
-                    <div className="mt-2.5 grid grid-cols-2 gap-2">
-                      <div className="rounded-lg border border-pit-border bg-pit-elevated/40 p-2.5">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                          <Gauge className="h-3.5 w-3.5 text-pit-red" />
-                          Lap Telemetry
-                        </div>
-                        <p className="mt-1 text-[11px] text-pit-muted">
-                          Speed, throttle, brake, gear &amp; delta
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-pit-border bg-pit-elevated/40 p-2.5">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                          <Layers className="h-3.5 w-3.5 text-amber-400" />
-                          Race Strategy
-                        </div>
-                        <p className="mt-1 text-[11px] text-pit-muted">
-                          Stints, compounds &amp; tire deg
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-pit-border bg-pit-elevated/40 p-2.5">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                          <Activity className="h-3.5 w-3.5 text-emerald-400" />
-                          Track Map
-                        </div>
-                        <p className="mt-1 text-[11px] text-pit-muted">
-                          Speed heatmap &amp; corner markers
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-pit-border bg-pit-elevated/40 p-2.5">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                          <Timer className="h-3.5 w-3.5 text-sky-400" />
-                          Race Replay
-                        </div>
-                        <p className="mt-1 text-[11px] text-pit-muted">
-                          Lap-by-lap gaps &amp; position battle
-                        </p>
-                      </div>
-                    </div>
-                    <p className="mt-3 text-[11px] text-pit-muted">
+                    <Link
+                      href={`/replay?year=${selectedYear}&round=${selectedRound.roundNumber}&session=${encodeURIComponent(selectedSessionName)}`}
+                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-pit-red px-4 py-3 text-sm font-bold tracking-wide text-white shadow-lg shadow-pit-red/25 transition hover:bg-pit-redHover"
+                    >
+                      <Play className="h-4 w-4 fill-white text-white" />
+                      Replay
+                    </Link>
+                    <p className="mt-3 text-center text-[11px] text-pit-muted">
                       Active selection:{" "}
                       <span className="font-semibold text-slate-200">
                         {selectedYear} {selectedRound.eventName} ·{" "}

@@ -18,3 +18,47 @@ export interface ScheduleResponse {
   year: number;
   rounds: RaceRound[];
 }
+
+export interface TrackPoint {
+  x: number;
+  y: number;
+  sector: number;
+}
+
+export interface PitPoint {
+  x: number;
+  y: number;
+}
+
+export interface StartFinishMarker {
+  x: number;
+  y: number;
+  nx: number;
+  ny: number;
+}
+
+export interface SectorLabel {
+  sector: number;
+  label: string;
+  x: number;
+  y: number;
+}
+
+export interface TrackLayoutResponse {
+  year: number;
+  roundNumber: number;
+  sessionName: string;
+  eventName: string;
+  circuitName: string;
+  country: string;
+  location: string;
+  rotation: number;
+  viewBoxWidth: number;
+  viewBoxHeight: number;
+  points: TrackPoint[];
+  pitLanePoints: PitPoint[];
+  startFinish: StartFinishMarker;
+  pitEntrance: PitPoint | null;
+  pitExit: PitPoint | null;
+  sectorLabels: SectorLabel[];
+}

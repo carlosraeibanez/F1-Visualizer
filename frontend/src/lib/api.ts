@@ -1,4 +1,4 @@
-import type { ScheduleResponse } from "./types";
+import type { ScheduleResponse, TrackLayoutResponse } from "./types";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
@@ -32,4 +32,24 @@ export async function fetchSchedule(year: number): Promise<ScheduleResponse> {
     );
   }
   return (await res.json()) as ScheduleResponse;
+}
+
+export async function fetchTrackLayout(
+  year: number,
+  roundNumber: number,
+  session: string = "Race"
+): Promise<TrackLayoutResponse> {
+  const params = new URLSearchParams({ session });
+  const res = await fetch(
+    `${API_BASE}/api/track/${year}/${roundNumber}?${params.toString()}`,
+    { cache: "no-store" }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(
+      err.detail ||
+        `Failed to load track layout for ${year} Round ${roundNumber} (${res.status})`
+    );
+  }
+  return (await res.json()) as TrackLayoutResponse;
 }

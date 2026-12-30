@@ -2,13 +2,20 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
 import fastf1
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-CACHE_DIR = Path(__file__).resolve().parent / "fastf1_cache"
+from services.track_service import TrackLayoutResponse, get_track_layout
+
+_BACKEND_DIR = Path(__file__).resolve().parent
+load_dotenv(_BACKEND_DIR.parent / ".env")
+load_dotenv(_BACKEND_DIR / ".env")
+
+CACHE_DIR = _BACKEND_DIR / "fastf1_cache"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 fastf1.Cache.enable_cache(str(CACHE_DIR))
 
@@ -128,3 +135,29 @@ def get_schedule(year: int) -> ScheduleResponse:
         )
 
     return ScheduleResponse(year=year, rounds=rounds)
+
+
+@app.get("/api/track/{year}/{round_number}", response_model=TrackLayoutResponse)
+def get_track(
+    year: int,
+    round_number: int,
+    session: str = Query(default="Race", description="Session name, e.g. Race, Qualifying, FP1"),
+) -> TrackLayoutResponse:
+    current_year = datetime.now().year
+    if year < MIN_TELEMETRY_YEAR or year > current_year + 1:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Year must be between {MIN_TELEMETRY_YEAR} and {current_year + 1}.",
+        )
+    if round_number < 1:
+        raise HTTPException(status_code=400, detail="Round number must be >= 1.")
+
+    try:
+        return get_track_layout(year=year, round_number=round_number, session_name=session)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to load track layout for {year} Round {round_number}: {exc}",
+        ) from exc
