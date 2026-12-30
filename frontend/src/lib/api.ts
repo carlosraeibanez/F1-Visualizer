@@ -1,4 +1,8 @@
-import type { ScheduleResponse, TrackLayoutResponse } from "./types";
+import type {
+  ReplayResponse,
+  ScheduleResponse,
+  TrackLayoutResponse,
+} from "./types";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
@@ -52,4 +56,24 @@ export async function fetchTrackLayout(
     );
   }
   return (await res.json()) as TrackLayoutResponse;
+}
+
+export async function fetchReplayData(
+  year: number,
+  roundNumber: number,
+  session: string = "Race"
+): Promise<ReplayResponse> {
+  const params = new URLSearchParams({ session });
+  const res = await fetch(
+    `${API_BASE}/api/replay/${year}/${roundNumber}?${params.toString()}`,
+    { cache: "no-store" }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(
+      err.detail ||
+        `Failed to load replay data for ${year} Round ${roundNumber} (${res.status})`
+    );
+  }
+  return (await res.json()) as ReplayResponse;
 }

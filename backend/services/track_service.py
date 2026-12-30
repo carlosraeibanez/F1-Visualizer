@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 import fastf1
@@ -32,6 +33,27 @@ class SectorLabel(BaseModel):
     label: str
     x: float
     y: float
+
+
+@dataclass
+class TrackTransform:
+    rotation_deg: float
+    min_x: float
+    min_y: float
+    scale: float
+    offset_x: float
+    offset_y: float
+    view_width: float
+    view_height: float
+
+
+def apply_track_transform(raw_xy: np.ndarray, tf: TrackTransform) -> np.ndarray:
+    rot = _rotate_xy(raw_xy, tf.rotation_deg)
+    rot[:, 1] = -rot[:, 1]
+    out = np.empty_like(rot)
+    out[:, 0] = (rot[:, 0] - tf.min_x) * tf.scale + tf.offset_x
+    out[:, 1] = (rot[:, 1] - tf.min_y) * tf.scale + tf.offset_y
+    return out
 
 
 class TrackLayoutResponse(BaseModel):
@@ -158,12 +180,16 @@ def _extract_pit_data(
     return entrance_xy, exit_xy, None
 
 
-def get_track_layout(
-    year: int, round_number: int, session_name: str = "Race"
-) -> TrackLayoutResponse:
-    session = fastf1.get_session(year, round_number, session_name)
-    session.load(laps=True, telemetry=True, weather=False, messages=False)
-
+def build_track_context(
+    session: fastf1.core.Session, year: int, round_number: int, session_name: str
+) -> tuple[
+    TrackTransform,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray | None,
+    np.ndarray | None,
+    np.ndarray | None,
+]:
     try:
         laps = session.laps
     except DataNotLoadedError as exc:
@@ -289,7 +315,7 @@ def get_track_layout(
     span_y = max(float(max_y - min_y), 1.0)
 
     view_width = 1000.0
-    padding = 90.0
+    padding = 54.0
     inner_w = view_width - 2 * padding
     scale = inner_w / span_x
     view_height = span_y * scale + 2 * padding
@@ -305,6 +331,17 @@ def get_track_layout(
     offset_x = (view_width - actual_w) / 2.0
     offset_y = (view_height - actual_h) / 2.0
 
+    tf = TrackTransform(
+        rotation_deg=rotation_deg,
+        min_x=float(min_x),
+        min_y=float(min_y),
+        scale=float(scale),
+        offset_x=float(offset_x),
+        offset_y=float(offset_y),
+        view_width=float(view_width),
+        view_height=float(view_height),
+    )
+
     def norm_xy(arr: np.ndarray) -> np.ndarray:
         out = np.empty_like(arr)
         out[:, 0] = (arr[:, 0] - min_x) * scale + offset_x
@@ -315,6 +352,22 @@ def get_track_layout(
     norm_pit_lane = norm_xy(rot_pit_lane) if rot_pit_lane is not None else None
     norm_entrance = norm_xy(rot_entrance) if rot_entrance is not None else None
     norm_exit = norm_xy(rot_exit) if rot_exit is not None else None
+
+    return tf, norm_track, sectors, norm_pit_lane, norm_entrance, norm_exit
+
+
+def get_track_layout(
+    year: int, round_number: int, session_name: str = "Race"
+) -> TrackLayoutResponse:
+    session = fastf1.get_session(year, round_number, session_name)
+    session.load(laps=True, telemetry=True, weather=False, messages=False)
+
+    tf, norm_track, sectors, norm_pit_lane, norm_entrance, norm_exit = (
+        build_track_context(session, year, round_number, session_name)
+    )
+    view_width = tf.view_width
+    view_height = tf.view_height
+    rotation_deg = tf.rotation_deg
 
     points = [
         TrackPoint(x=round(float(p[0]), 2), y=round(float(p[1]), 2), sector=int(s))

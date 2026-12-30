@@ -62,3 +62,22 @@ export interface TrackLayoutResponse {
   pitExit: PitPoint | null;
   sectorLabels: SectorLabel[];
 }
+
+export interface ReplayDriver {
+  driverNumber: string;
+  abbreviation: string;
+  fullName: string;
+  teamName: string;
+  teamColor: string;
+}
+
+export interface ReplayResponse {
+  year: number;
+  roundNumber: number;
+  sessionName: string;
+  stepSeconds: number;
+  durationSeconds: number;
+  frameCount: number;
+  drivers: ReplayDriver[];
+  positions: Array<Array<[number, number] | null>>;
+}
