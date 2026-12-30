@@ -113,8 +113,12 @@ export default function TrackMapView({
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(10);
   const [currentTime, setCurrentTime] = useState<number>(0);
+  const [positionFlash, setPositionFlash] = useState<
+    Record<string, "up" | "down">
+  >({});
 
   const lastRafRef = useRef<number | null>(null);
+  const prevRankRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     let active = true;
@@ -242,7 +246,9 @@ export default function TrackMapView({
     });
   }, [replay, currentTime]);
 
-  const standingsRows = useMemo(() => {
+  const ROW_HEIGHT = 38;
+
+  const standingsByDriver = useMemo(() => {
     if (!replay || replay.frameCount === 0) return [];
     const idx0 = Math.min(
       Math.max(0, Math.floor(currentTime / replay.stepSeconds)),
@@ -253,7 +259,15 @@ export default function TrackMapView({
     const frameIntervals = replay.intervals?.[idx0] ?? [];
     const framePositions = replay.positions[idx0] ?? [];
 
-    return frameOrder.map((dIdx, posIdx) => {
+    const byDriver = new Array<{
+      posIdx: number;
+      position: number;
+      driver: (typeof replay.drivers)[number];
+      isOut: boolean;
+      gapText: string;
+    }>(replay.drivers.length);
+
+    frameOrder.forEach((dIdx, posIdx) => {
       const driver = replay.drivers[dIdx];
       const isOut = framePositions[dIdx] === null;
       const interval = frameIntervals[posIdx] ?? null;
@@ -272,14 +286,53 @@ export default function TrackMapView({
         }
       }
 
-      return {
+      byDriver[dIdx] = {
+        posIdx,
         position: posIdx + 1,
         driver,
         isOut,
         gapText,
       };
     });
+
+    return byDriver;
   }, [replay, currentTime]);
+
+  useEffect(() => {
+    if (standingsByDriver.length === 0) {
+      prevRankRef.current = {};
+      return;
+    }
+
+    const nextRanks: Record<string, number> = {};
+    const changed: Record<string, "up" | "down"> = {};
+
+    for (const row of standingsByDriver) {
+      if (!row) continue;
+      const key = row.driver.driverNumber;
+      nextRanks[key] = row.position;
+      const prev = prevRankRef.current[key];
+      if (prev !== undefined && prev !== row.position) {
+        changed[key] = row.position < prev ? "up" : "down";
+      }
+    }
+
+    prevRankRef.current = nextRanks;
+    if (Object.keys(changed).length === 0) return;
+
+    setPositionFlash((cur) => ({ ...cur, ...changed }));
+    const timer = window.setTimeout(() => {
+      setPositionFlash((cur) => {
+        const copy = { ...cur };
+        for (const key of Object.keys(changed)) {
+          delete copy[key];
+        }
+        return copy;
+      });
+    }, 650);
+
+    return () => window.clearTimeout(timer);
+  }, [standingsByDriver]);
 
   const sessionOptions = ["Race", "Qualifying", "Sprint", "Practice 1"];
 
@@ -807,44 +860,74 @@ export default function TrackMapView({
                       Gap to Ahead
                     </span>
                   </div>
-                  <div className="flex max-h-[360px] flex-col gap-1 overflow-y-auto pr-1">
-                    {standingsRows.map(({ position, driver, isOut, gapText }) => (
-                      <div
-                        key={driver.driverNumber}
-                        className={`flex w-full items-center justify-between rounded-md border border-pit-border px-3 py-1.5 text-xs ${
-                          isOut
-                            ? "bg-pit-bg/40 opacity-50"
-                            : "bg-pit-elevated/40"
-                        }`}
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="w-5 text-right font-mono text-[11px] font-semibold text-pit-muted">
-                            {position}
-                          </span>
-                          <span
-                            className="h-3 w-3 shrink-0 rounded-full border border-black/40"
-                            style={{ backgroundColor: driver.teamColor }}
-                          />
-                          <span className="font-mono font-bold text-white">
-                            {driver.abbreviation}
-                          </span>
-                          <span className="truncate text-[11px] text-pit-muted">
-                            #{driver.driverNumber}
-                          </span>
-                        </div>
-                        <span
-                          className={`font-mono text-xs font-semibold tabular-nums ${
-                            isOut
-                              ? "text-pit-muted"
-                              : position === 1
-                              ? "text-emerald-400"
-                              : "text-slate-200"
-                          }`}
-                        >
-                          {gapText}
-                        </span>
-                      </div>
-                    ))}
+                  <div className="max-h-[360px] overflow-y-auto pr-1">
+                    <div
+                      className="relative w-full"
+                      style={{
+                        height: `${replay.drivers.length * ROW_HEIGHT}px`,
+                      }}
+                    >
+                      {standingsByDriver.map((row) => {
+                        if (!row) return null;
+                        const { posIdx, position, driver, isOut, gapText } = row;
+                        const flash = positionFlash[driver.driverNumber];
+                        return (
+                          <div
+                            key={driver.driverNumber}
+                            style={{
+                              transform: `translateY(${posIdx * ROW_HEIGHT}px)`,
+                              height: "34px",
+                            }}
+                            className={`absolute left-0 right-0 top-0 flex w-full items-center justify-between rounded-md border px-3 text-xs transition-[transform,border-color,background-color] duration-300 ease-out ${
+                              flash === "up"
+                                ? "z-10 border-emerald-400/80 bg-emerald-950/50"
+                                : flash === "down"
+                                ? "z-10 border-rose-400/80 bg-rose-950/40"
+                                : isOut
+                                ? "border-pit-border bg-pit-bg/40 opacity-50"
+                                : "border-pit-border bg-pit-elevated/40"
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span className="w-5 text-right font-mono text-[11px] font-semibold text-pit-muted">
+                                {position}
+                              </span>
+                              <span
+                                className="h-3 w-3 shrink-0 rounded-full border border-black/40"
+                                style={{ backgroundColor: driver.teamColor }}
+                              />
+                              <span className="font-mono font-bold text-white">
+                                {driver.abbreviation}
+                              </span>
+                              <span className="truncate text-[11px] text-pit-muted">
+                                #{driver.driverNumber}
+                              </span>
+                              {flash === "up" && (
+                                <span className="text-[10px] font-bold text-emerald-400">
+                                  ▲
+                                </span>
+                              )}
+                              {flash === "down" && (
+                                <span className="text-[10px] font-bold text-rose-400">
+                                  ▼
+                                </span>
+                              )}
+                            </div>
+                            <span
+                              className={`font-mono text-xs font-semibold tabular-nums ${
+                                isOut
+                                  ? "text-pit-muted"
+                                  : position === 1
+                                  ? "text-emerald-400"
+                                  : "text-slate-200"
+                              }`}
+                            >
+                              {gapText}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               )}
