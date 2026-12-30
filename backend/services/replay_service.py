@@ -68,13 +68,83 @@ def _safe_str(value: object, default: str = "") -> str:
     return str(value)
 
 
+def _compute_track_arc_fractions(norm_track: np.ndarray) -> np.ndarray:
+    """Return normalized cumulative arc-length s in [0, 1) for each point of norm_track."""
+    diffs = np.diff(norm_track, axis=0)
+    seg_lens = np.hypot(diffs[:, 0], diffs[:, 1])
+    closing = float(np.hypot(*(norm_track[0] - norm_track[-1])))
+    total_len = float(seg_lens.sum()) + closing
+    if total_len <= 0.0:
+        return np.linspace(0.0, 1.0, len(norm_track), endpoint=False)
+    cum = np.concatenate([[0.0], np.cumsum(seg_lens)])
+    return cum / total_len
+
+
+def _compute_driver_progress(
+    x_arr: np.ndarray,
+    y_arr: np.ndarray,
+    grid: np.ndarray,
+    norm_track: np.ndarray,
+    track_s: np.ndarray,
+    crossings: list[tuple[int, float]],
+    d_start: float,
+    d_end: float,
+) -> np.ndarray:
+    """Compute monotonic continuous race progress (completed_laps + track_fraction) at each grid timestamp."""
+    n_frames = len(grid)
+    progress = np.full(n_frames, np.nan, dtype=float)
+    if len(x_arr) == 0:
+        return progress
+
+    active_mask = (grid >= d_start) & (grid <= d_end + 5.0)
+    if not np.any(active_mask):
+        return progress
+
+    pts = np.column_stack([x_arr[active_mask], y_arr[active_mask]])
+    # Vectorized nearest-track-point lookup
+    dx = pts[:, 0:1] - norm_track[:, 0][None, :]
+    dy = pts[:, 1:2] - norm_track[:, 1][None, :]
+    nearest_idx = np.argmin(dx * dx + dy * dy, axis=1)
+    frac = track_s[nearest_idx]
+
+    active_t = grid[active_mask]
+    lap_base = np.zeros(len(active_t), dtype=float)
+    if crossings:
+        cross_laps = np.array([c[0] for c in crossings], dtype=float)
+        cross_times = np.array([c[1] for c in crossings], dtype=float)
+        # Number of completed laps at each timestamp
+        idx = np.searchsorted(cross_times, active_t, side="right")
+        lap_base = np.where(idx > 0, cross_laps[np.maximum(idx - 1, 0)], 0.0)
+
+        # Smooth wrap-around near the Start/Finish line so progress stays monotonic
+        for k in range(len(active_t)):
+            t_k = active_t[k]
+            f_k = frac[k]
+            c_idx = idx[k]
+            # Just before crossing finish line but fraction already wrapped past 0
+            if c_idx < len(cross_times) and (cross_times[c_idx] - t_k) <= 4.0 and f_k < 0.2:
+                lap_base[k] = cross_laps[c_idx]
+            # Just after crossing finish line but fraction hasn't wrapped yet
+            elif c_idx > 0 and (t_k - cross_times[c_idx - 1]) <= 4.0 and f_k > 0.8:
+                lap_base[k] = max(0.0, cross_laps[c_idx - 1] - 1.0)
+
+    raw_prog = lap_base + frac
+    # Enforce non-decreasing progress along active frames (handles pit/GPS jitter)
+    raw_prog = np.maximum.accumulate(raw_prog)
+    progress[active_mask] = raw_prog
+    return progress
+
+
 def get_replay_data(
     year: int, round_number: int, session_name: str = "Race"
 ) -> ReplayResponse:
     session = fastf1.get_session(year, round_number, session_name)
     session.load(laps=True, telemetry=True, weather=False, messages=False)
 
-    tf, _, _, _, _, _ = build_track_context(session, year, round_number, session_name)
+    tf, norm_track, _, _, _, _ = build_track_context(
+        session, year, round_number, session_name
+    )
+    track_s = _compute_track_arc_fractions(norm_track)
 
     try:
         pos_data_map = session.pos_data
@@ -162,18 +232,19 @@ def get_replay_data(
         raw_xy = valid[["X", "Y"]].to_numpy(dtype=float)
         norm_xy = apply_track_transform(raw_xy, tf)
 
-        # Ensure strictly increasing timestamps for np.interp
-        order = np.argsort(t_vals)
-        t_vals = t_vals[order]
-        norm_xy = norm_xy[order]
+        order_idx = np.argsort(t_vals)
+        t_vals = t_vals[order_idx]
+        norm_xy = norm_xy[order_idx]
 
         x_interp = np.interp(grid, t_vals, norm_xy[:, 0])
         y_interp = np.interp(grid, t_vals, norm_xy[:, 1])
         driver_tracks.append((x_interp, y_interp, float(t_vals[0]), float(t_vals[-1])))
 
-    # Precompute each driver's sorted (lap_number, crossing_time_sec) for live order & intervals
-    driver_lap_crossings: list[list[tuple[int, float]]] = []
+    # Precompute each driver's lap crossings, grid position, and continuous 1s progress
     driver_grid_pos: list[int] = []
+    driver_progress: list[np.ndarray] = []
+    driver_valid_prog_curves: list[tuple[np.ndarray, np.ndarray]] = []
+
     for drv_idx, drv_obj in enumerate(drivers):
         drv_str = drv_obj.driverNumber
         grid_p = drv_idx + 1
@@ -192,65 +263,80 @@ def get_replay_data(
             for _, lrow in drv_laps.iterrows():
                 lnum = lrow.get("LapNumber")
                 ltime = lrow.get("Time")
-                if lnum is not None and ltime is not None and not pd.isna(lnum) and not pd.isna(ltime):
+                if (
+                    lnum is not None
+                    and ltime is not None
+                    and not pd.isna(lnum)
+                    and not pd.isna(ltime)
+                ):
                     crossings.append((int(lnum), float(ltime.total_seconds())))
         crossings.sort(key=lambda item: item[0])
-        driver_lap_crossings.append(crossings)
+
+        x_arr, y_arr, d_start, d_end = driver_tracks[drv_idx]
+        prog = _compute_driver_progress(
+            x_arr, y_arr, grid, norm_track, track_s, crossings, d_start, d_end
+        )
+        driver_progress.append(prog)
+
+        valid_mask = ~np.isnan(prog)
+        if np.any(valid_mask):
+            driver_valid_prog_curves.append((prog[valid_mask], grid[valid_mask]))
+        else:
+            driver_valid_prog_curves.append((np.array([]), np.array([])))
 
     positions: list[list[list[float] | None]] = []
     order: list[list[int]] = []
     intervals: list[list[float | None]] = []
-    crossing_ptrs = [0] * len(drivers)
 
     for f_idx in range(frame_count):
         t_val = float(grid[f_idx])
         frame_row: list[list[float] | None] = []
+        standings_keys: list[tuple[int, float, int, int]] = []
+
         for d_idx, (x_arr, y_arr, d_start, d_end) in enumerate(driver_tracks):
             if len(x_arr) == 0 or t_val < d_start or t_val > d_end + 5.0:
                 frame_row.append(None)
+                standings_keys.append((1, 0.0, driver_grid_pos[d_idx], d_idx))
             else:
                 frame_row.append(
                     [round(float(x_arr[f_idx]), 1), round(float(y_arr[f_idx]), 1)]
                 )
+                p_val = driver_progress[d_idx][f_idx]
+                prog_val = float(p_val) if not np.isnan(p_val) else 0.0
+                standings_keys.append((0, -prog_val, driver_grid_pos[d_idx], d_idx))
+
         positions.append(frame_row)
-
-        # Advance lap crossing pointers for each driver up to t_val
-        standings_keys: list[tuple[int, int, float, int, int]] = []
-        driver_lap_state: list[tuple[int, float]] = []
-        for d_idx, crossings in enumerate(driver_lap_crossings):
-            ptr = crossing_ptrs[d_idx]
-            while ptr < len(crossings) and crossings[ptr][1] <= t_val:
-                ptr += 1
-            crossing_ptrs[d_idx] = ptr
-            if ptr > 0:
-                comp_lap, cross_t = crossings[ptr - 1]
-            else:
-                comp_lap, cross_t = 0, 0.0
-            driver_lap_state.append((comp_lap, cross_t))
-            is_active = 0 if frame_row[d_idx] is not None else 1
-            # Sort: active cars first, then highest completed lap, earliest crossing time, grid pos
-            standings_keys.append(
-                (is_active, -comp_lap, cross_t, driver_grid_pos[d_idx], d_idx)
-            )
-
         standings_keys.sort()
-        frame_order = [item[4] for item in standings_keys]
+        frame_order = [item[3] for item in standings_keys]
         frame_intervals: list[float | None] = []
 
         for pos_idx, d_idx in enumerate(frame_order):
             if pos_idx == 0 or frame_row[d_idx] is None:
                 frame_intervals.append(None)
                 continue
+
             ahead_idx = frame_order[pos_idx - 1]
-            cur_lap, cur_t = driver_lap_state[d_idx]
-            ahead_lap, ahead_t = driver_lap_state[ahead_idx]
-            if cur_lap == 0 or ahead_lap == 0:
+            cur_prog = driver_progress[d_idx][f_idx]
+            ahead_prog = driver_progress[ahead_idx][f_idx]
+
+            if np.isnan(cur_prog) or np.isnan(ahead_prog):
                 frame_intervals.append(None)
-            elif cur_lap == ahead_lap:
-                frame_intervals.append(round(max(0.0, cur_t - ahead_t), 3))
-            else:
-                # Negative integer encodes laps behind the car ahead
-                frame_intervals.append(float(-(ahead_lap - cur_lap)))
+                continue
+
+            prog_diff = float(ahead_prog - cur_prog)
+            if prog_diff >= 1.0:
+                frame_intervals.append(float(-int(prog_diff)))
+                continue
+
+            ahead_p_curve, ahead_t_curve = driver_valid_prog_curves[ahead_idx]
+            if len(ahead_p_curve) < 2 or cur_prog < ahead_p_curve[0]:
+                frame_intervals.append(0.0)
+                continue
+
+            # Exact time when the car ahead passed the trailing car's current track position
+            t_ahead_at_cur = float(np.interp(cur_prog, ahead_p_curve, ahead_t_curve))
+            gap_sec = max(0.0, t_val - t_ahead_at_cur)
+            frame_intervals.append(round(gap_sec, 3))
 
         order.append(frame_order)
         intervals.append(frame_intervals)
