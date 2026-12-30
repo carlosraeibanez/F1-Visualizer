@@ -130,9 +130,9 @@ def _compute_driver_progress(
                 lap_base[k] = max(0.0, cross_laps[c_idx - 1] - 1.0)
 
     raw_prog = lap_base + frac
-    # Cars sitting on the starting grid behind the Start/Finish line have frac ~ 0.95-0.99;
+    # Cars sitting on the standing grid behind the Start/Finish line have frac ~ 0.95-0.99;
     # clamp those to 0.0 until they cross Start/Finish so the initial order matches GridPosition.
-    on_grid_mask = (lap_base == 0.0) & (frac > 0.75) & (active_t <= lap1_start + 15.0)
+    on_grid_mask = (lap_base == 0.0) & (frac > 0.75) & (active_t <= lap1_start + 5.0)
     raw_prog = np.where(on_grid_mask, 0.0, raw_prog)
     # Enforce non-decreasing progress along active frames (handles pit/GPS jitter)
     raw_prog = np.maximum.accumulate(raw_prog)
@@ -164,15 +164,29 @@ def get_replay_data(
             f"No position telemetry available for {year} Round {round_number} ({session_name})."
         )
 
-    # Determine replay start/end in SessionTime seconds (start from Lap 1 start when available)
+    # Determine replay start/end in SessionTime seconds.
+    # Use Lap 1 (Time - LapTime) for exact Lights Out so we skip the formation lap.
     t_starts: list[float] = []
     t_ends: list[float] = []
 
     if laps is not None and not laps.empty:
-        valid_starts = laps["LapStartTime"].dropna()
+        lap1 = laps[laps["LapNumber"] == 1]
+        if not lap1.empty:
+            valid_lap1 = lap1.dropna(subset=["Time", "LapTime"])
+            if not valid_lap1.empty:
+                lights_out = (valid_lap1["Time"] - valid_lap1["LapTime"]).dt.total_seconds()
+                t_starts.append(float(lights_out.median()))
+            else:
+                valid_l1_starts = lap1["LapStartTime"].dropna()
+                if not valid_l1_starts.empty:
+                    t_starts.append(float(valid_l1_starts.median().total_seconds()))
+
+        if not t_starts:
+            valid_starts = laps["LapStartTime"].dropna()
+            if not valid_starts.empty:
+                t_starts.append(float(valid_starts.min().total_seconds()))
+
         valid_ends = laps["Time"].dropna()
-        if not valid_starts.empty:
-            t_starts.append(float(valid_starts.min().total_seconds()))
         if not valid_ends.empty:
             t_ends.append(float(valid_ends.max().total_seconds()))
 
