@@ -344,7 +344,7 @@ export default function TrackMapView({
           delete copy[key];
           return copy;
         });
-      }, 10000);
+      }, 3000);
     }
   }, [standingsByDriver]);
 
